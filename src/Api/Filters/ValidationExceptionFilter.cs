@@ -1,10 +1,12 @@
 ﻿using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Api.Filters;
 
-public class ValidationExceptionFilter : IExceptionFilter
+public class ValidationExceptionFilter(ProblemDetailsFactory problemDetailsFactory) : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
@@ -13,17 +15,18 @@ public class ValidationExceptionFilter : IExceptionFilter
             return;
         }
 
-        var errors = exception.Errors
-            .GroupBy(e => e.PropertyName)
-            .ToDictionary(
-                g => g.Key,
-                g => g.Select(e => e.ErrorMessage).ToArray());
-
-        context.Result = new BadRequestObjectResult(new ValidationProblemDetails(errors)
+        var modelState = new ModelStateDictionary();
+        foreach (var error in exception.Errors)
         {
-            Status = StatusCodes.Status400BadRequest
-        });
-
+            modelState.AddModelError(error.PropertyName, error.ErrorMessage);
+        }
+        
+        var problemDetails = problemDetailsFactory.CreateValidationProblemDetails(
+            context.HttpContext,
+            modelState,
+            StatusCodes.Status400BadRequest);
+        
+        context.Result = new BadRequestObjectResult(problemDetails);;
         context.ExceptionHandled = true;
     }
 }

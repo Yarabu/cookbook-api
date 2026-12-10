@@ -20,7 +20,7 @@ public class TagsController(ISender sender, ITagQueries tagQueries) : Controller
         return tags.Select(TagDto.FromDomainModel).ToList();
     }
     
-    [HttpGet("{tagId:guid}")]
+    [HttpGet("{tagId}")]
     public async Task<ActionResult<TagDto>> Get(
         [FromRoute] Guid tagId,
         CancellationToken cancellationToken)

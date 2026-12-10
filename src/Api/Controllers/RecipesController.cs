@@ -19,7 +19,7 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
         return recipes.Select(RecipeDto.FromDomainModel).ToList();
     }
 
-    [HttpGet("{recipeId:guid}")]
+    [HttpGet("{recipeId}")]
     public async Task<ActionResult<RecipeDto>> Get(
         [FromRoute] Guid recipeId,
         CancellationToken cancellationToken)
@@ -53,7 +53,7 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
             error => error.ToObjectResult());
     }
     
-    [HttpPut("{recipeId:guid}")]
+    [HttpPut("{recipeId}")]
     public async Task<ActionResult<RecipeDto>> Update(
         [FromRoute] Guid recipeId,
         [FromBody] UpdateRecipeDto request,
@@ -77,7 +77,7 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
             error => error.ToObjectResult());
     }
     
-    [HttpDelete("{recipeId:guid}")]
+    [HttpDelete("{recipeId}")]
     public async Task<IActionResult> Delete(
         [FromRoute] Guid recipeId,
         CancellationToken cancellationToken)
@@ -91,7 +91,7 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
             error => error.ToObjectResult());
     }
  
-    [HttpPost("{recipeId:guid}/images")]
+    [HttpPost("{recipeId}/images")]
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<RecipeImageDto>> UploadImage(
         [FromRoute] Guid recipeId,

@@ -41,3 +41,9 @@ public record UpdateRecipeDto(
     string Description,
     RecipeAttributesDto? Attributes,
     IReadOnlyCollection<Guid>? TagIds);
+    
+public record RecipeImageDto(Guid Id, Guid RecipeId, string OriginalName, string FilePath)
+{
+    public static RecipeImageDto FromDomainModel(RecipeImage image) =>
+        new(image.Id.Value, image.RecipeId.Value, image.OriginalName, image.FilePath);
+}

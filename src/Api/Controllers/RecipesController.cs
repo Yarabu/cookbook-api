@@ -76,4 +76,18 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
             recipe => RecipeDto.FromDomainModel(recipe),
             error => error.ToObjectResult());
     }
+    
+    [HttpDelete("{recipeId:guid}")]
+    public async Task<IActionResult> Delete(
+        [FromRoute] Guid recipeId,
+        CancellationToken cancellationToken)
+    {
+        var command = new DeleteRecipeCommand { RecipeId = recipeId };
+
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.Match<IActionResult>(
+            _ => NoContent(),
+            error => error.ToObjectResult());
+    }
 }

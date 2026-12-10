@@ -35,3 +35,9 @@ public record CreateRecipeDto(
     string Description,
     RecipeAttributesDto? Attributes,
     IReadOnlyCollection<Guid>? TagIds);
+    
+public record UpdateRecipeDto(
+    string Title,
+    string Description,
+    RecipeAttributesDto? Attributes,
+    IReadOnlyCollection<Guid>? TagIds);

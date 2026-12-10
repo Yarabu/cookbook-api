@@ -52,4 +52,28 @@ public class RecipesController(ISender sender, IRecipeQueries recipeQueries) : C
             recipe => CreatedAtAction(nameof(Get), new { recipeId = recipe.Id.Value }, RecipeDto.FromDomainModel(recipe)),
             error => error.ToObjectResult());
     }
+    
+    [HttpPut("{recipeId:guid}")]
+    public async Task<ActionResult<RecipeDto>> Update(
+        [FromRoute] Guid recipeId,
+        [FromBody] UpdateRecipeDto request,
+        CancellationToken cancellationToken)
+    {
+        var command = new UpdateRecipeCommand
+        {
+            RecipeId = recipeId,
+            Title = request.Title,
+            Description = request.Description,
+            CookingTimeMinutes = request.Attributes?.CookingTimeMinutes,
+            Servings = request.Attributes?.Servings,
+            Calories = request.Attributes?.Calories,
+            TagIds = request.TagIds ?? []
+        };
+
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.Match<ActionResult<RecipeDto>>(
+            recipe => RecipeDto.FromDomainModel(recipe),
+            error => error.ToObjectResult());
+    }
 }

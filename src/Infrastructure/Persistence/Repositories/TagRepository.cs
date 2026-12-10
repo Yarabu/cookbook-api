@@ -16,6 +16,14 @@ public class TagRepository(ApplicationDbContext context) : ITagRepository, ITagQ
 
         return entity == null ? Option<Tag>.None : Option<Tag>.Some(entity);
     }
+    
+    public async Task<IReadOnlyList<Tag>> GetAll(CancellationToken cancellationToken)
+    {
+        return await context.Tags
+            .AsNoTracking()
+            .OrderBy(x => x.Name)
+            .ToListAsync(cancellationToken);
+    }
 
     public async Task<Option<Tag>> GetByName(string name, CancellationToken cancellationToken)
     {

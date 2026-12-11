@@ -19,6 +19,7 @@ public class RecipesControllerTests(IntegrationTestWebFactory factory)
     private readonly Tag _mainTag = TagsData.MainTag();
     private readonly Tag _secondTag = TagsData.SecondTag();
     private readonly Recipe _mainRecipe = RecipesData.MainRecipe();
+    private readonly Recipe _secondRecipe = RecipesData.SecondRecipe();
 
     private record MissingTagsResponse(string Message, List<Guid> MissingTagIds);
 
@@ -32,7 +33,8 @@ public class RecipesControllerTests(IntegrationTestWebFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var recipes = await response.Content.ReadFromJsonAsync<List<RecipeDto>>(JsonOptions);
-        var recipe = recipes.Should().ContainSingle().Subject;
+        recipes.Should().HaveCount(2);
+        var recipe = recipes!.Single(r => r.Id == _mainRecipe.Id.Value);
 
         recipe.Title.Should().Be(_mainRecipe.Title);
         recipe.Tags.Should().ContainSingle(t => t.Id == _mainTag.Id.Value);
@@ -162,12 +164,179 @@ public class RecipesControllerTests(IntegrationTestWebFactory factory)
         problem!.Errors.Should().NotBeEmpty();
     }
     
+    [Fact]
+    public async Task ShouldUpdateRecipeDetails()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto(
+            "Green borscht",
+            "With sorrel",
+            new RecipeAttributesDto(60, 4, 180),
+            [_mainTag.Id.Value]);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{_mainRecipe.Id.Value}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var dbRecipe = await Context.Recipes.AsNoTracking().FirstAsync(x => x.Id == _mainRecipe.Id);
+        dbRecipe.Title.Should().Be(request.Title);
+        dbRecipe.Description.Should().Be(request.Description);
+        dbRecipe.Attributes.CookingTimeMinutes.Should().Be(60);
+        dbRecipe.Attributes.Calories.Should().Be(180);
+        dbRecipe.UpdatedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ShouldSyncTags_WhenUpdatingRecipe()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto(
+            _mainRecipe.Title,
+            _mainRecipe.Description,
+            null,
+            [_secondTag.Id.Value]);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{_mainRecipe.Id.Value}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var dbTagIds = await Context.RecipeTags
+            .Where(x => x.RecipeId == _mainRecipe.Id)
+            .Select(x => x.TagId)
+            .ToListAsync();
+        dbTagIds.Should().BeEquivalentTo([_secondTag.Id]);
+
+        var updated = await response.Content.ReadFromJsonAsync<RecipeDto>(JsonOptions);
+        updated!.Tags.Should().ContainSingle(t => t.Id == _secondTag.Id.Value);
+    }
+
+    [Fact]
+    public async Task ShouldRemoveAllTagLinks_ButKeepTags_WhenTagListIsEmpty()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto(_mainRecipe.Title, _mainRecipe.Description, null, []);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{_mainRecipe.Id.Value}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var linksCount = await Context.RecipeTags.CountAsync(x => x.RecipeId == _mainRecipe.Id);
+        linksCount.Should().Be(0);
+
+        var tagExists = await Context.Tags.AnyAsync(x => x.Id == _mainTag.Id);
+        tagExists.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShouldReturnNotFound_WhenUpdatingUnknownRecipe()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto("Any title", "Any description", null, []);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{Guid.NewGuid()}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ShouldReturnConflict_WhenTitleBelongsToAnotherRecipe()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto(_secondRecipe.Title, "Description", null, []);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{_mainRecipe.Id.Value}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task ShouldNotChangeAnything_WhenTagsDoNotExist()
+    {
+        // Arrange
+        var request = new UpdateRecipeDto(
+            "New title",
+            "New description",
+            null,
+            [Guid.NewGuid()]);
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"recipes/{_mainRecipe.Id.Value}", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var dbRecipe = await Context.Recipes.AsNoTracking().FirstAsync(x => x.Id == _mainRecipe.Id);
+        dbRecipe.Title.Should().Be(_mainRecipe.Title);
+
+        var dbTagIds = await Context.RecipeTags
+            .Where(x => x.RecipeId == _mainRecipe.Id)
+            .Select(x => x.TagId)
+            .ToListAsync();
+        dbTagIds.Should().BeEquivalentTo([_mainTag.Id]);
+    }
+
+    [Fact]
+    public async Task ShouldDeleteRecipe_WithCascadeToLinksAndImages()
+    {
+        // Arrange
+        await Context.RecipeImages.AddAsync(
+            RecipeImage.New(RecipeImageId.New(), "photo.jpg", _mainRecipe.Id));
+        await SaveChangesAsync();
+
+        // Act
+        var response = await Client.DeleteAsync($"recipes/{_mainRecipe.Id.Value}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await Context.Recipes.AnyAsync(x => x.Id == _mainRecipe.Id)).Should().BeFalse();
+        (await Context.RecipeTags.AnyAsync(x => x.RecipeId == _mainRecipe.Id)).Should().BeFalse();
+        (await Context.RecipeImages.AnyAsync(x => x.RecipeId == _mainRecipe.Id)).Should().BeFalse();
+        (await Context.Tags.AnyAsync(x => x.Id == _mainTag.Id)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShouldReturnNotFound_WhenDeletingUnknownRecipe()
+    {
+        // Arrange
+        var unknownId = Guid.NewGuid();
+
+        // Act
+        var response = await Client.DeleteAsync($"recipes/{unknownId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ShouldReturnBadRequest_WhenRecipeIdIsNotGuid()
+    {
+        // Arrange
+        var invalidId = "abc";
+
+        // Act
+        var response = await Client.DeleteAsync($"recipes/{invalidId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+    
     public async Task InitializeAsync()
     {
         EmailSendingService.Clear();
 
         await Context.Tags.AddRangeAsync(_mainTag, _secondTag);
-        await Context.Recipes.AddAsync(_mainRecipe);
+        await Context.Recipes.AddRangeAsync(_mainRecipe, _secondRecipe);
         await Context.RecipeTags.AddAsync(RecipeTag.New(_mainRecipe.Id, _mainTag.Id));
         await SaveChangesAsync();
     }

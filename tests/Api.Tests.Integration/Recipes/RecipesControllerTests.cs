@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using Api.Dtos;
 using Domain.Recipes;
 using Domain.Tags;
@@ -329,6 +330,80 @@ public class RecipesControllerTests(IntegrationTestWebFactory factory)
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+    
+    [Fact]
+    public async Task ShouldUploadRecipeImage()
+    {
+        // Arrange
+        using var form = CreateFileContent("borscht.jpg", "image/jpeg");
+
+        // Act
+        var response = await Client.PostAsync($"recipes/{_mainRecipe.Id.Value}/images", form);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var image = await response.Content.ReadFromJsonAsync<RecipeImageDto>(JsonOptions);
+        image!.OriginalName.Should().Be("borscht.jpg");
+        image.RecipeId.Should().Be(_mainRecipe.Id.Value);
+
+        var imageId = new RecipeImageId(image.Id);
+        var dbImage = await Context.RecipeImages.AsNoTracking().FirstAsync(x => x.Id == imageId);
+        dbImage.RecipeId.Should().Be(_mainRecipe.Id);
+
+        File.Exists(Path.Combine("uploads", image.FilePath)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShouldReturnNotFound_WhenUploadingImageForUnknownRecipe()
+    {
+        // Arrange
+        using var form = CreateFileContent("borscht.jpg", "image/jpeg");
+
+        // Act
+        var response = await Client.PostAsync($"recipes/{Guid.NewGuid()}/images", form);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ShouldReturnBadRequest_WhenFileIsNotImage()
+    {
+        // Arrange
+        using var form = CreateFileContent("notes.txt", "text/plain");
+
+        // Act
+        var response = await Client.PostAsync($"recipes/{_mainRecipe.Id.Value}/images", form);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await Context.RecipeImages.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ShouldReturnBadRequest_WhenFileIsMissing()
+    {
+        // Arrange
+        using var form = new MultipartFormDataContent();
+
+        // Act
+        var response = await Client.PostAsync($"recipes/{_mainRecipe.Id.Value}/images", form);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+    
+    private static MultipartFormDataContent CreateFileContent(string fileName, string contentType)
+    {
+        var fileContent = new ByteArrayContent([1, 2, 3, 4]);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+
+        var form = new MultipartFormDataContent();
+        form.Add(fileContent, "file", fileName);
+        return form;
     }
     
     public async Task InitializeAsync()
